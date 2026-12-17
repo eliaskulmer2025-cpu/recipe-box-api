@@ -7,11 +7,21 @@ That is the point: you will add both, lesson by lesson, in Units 2 and 3.
 
 import sqlite3
 
+from werkzeug.security import generate_password_hash, check_password_hash
+
 from flask import Flask, g, jsonify, request
 
 DATABASE = "recipes.db"
 
 app = Flask(__name__)
+
+
+def hash_password(plain_password: str) -> str:
+    return generate_password_hash(plain_password, method="pbkdf2:sha256")
+
+
+def verify_password(stored_hash: str, candidate_password: str) -> bool:
+    return check_password_hash(stored_hash, candidate_password)
 
 
 def get_db():
@@ -42,6 +52,60 @@ def recipe_to_dict(row):
 @app.get("/")
 def hello():
     return jsonify({"message": "Recipe Box API", "recipes": "/recipes"})
+
+
+@app.post("/register")
+def register():
+    data = request.get_json(silent=True)
+
+    # 1. Validate that we got a JSON body
+    if not data:
+        return jsonify({"error": "a JSON body is required"}), 400
+
+    username = data.get("username")
+    email = data.get("email")
+    password = data.get("password")
+
+    # 2. Validate required fields and types
+    if not isinstance(username, str) or not username.strip():
+        return jsonify({"error": "username is required"}), 400
+
+    if not isinstance(email, str) or not email.strip():
+        return jsonify({"error": "email is required"}), 400
+
+    if not isinstance(password, str) or not password:
+        return jsonify({"error": "password is required"}), 400
+
+    # 3. Hash the password
+    password_hash = hash_password(password)
+
+    # 4. Insert into the users table
+    db = get_db()
+    try:
+        cur = db.execute(
+            "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
+            (username.strip(), email.strip(), password_hash),
+        )
+        db.commit()
+    except sqlite3.IntegrityError:
+        # This means either username or email (or both) violated UNIQUE
+        return jsonify({"error": "username or email already exists"}), 409
+
+    # 5. Fetch the created user to return safe data
+    row = db.execute(
+        "SELECT id, username, email FROM users WHERE id = ?", (cur.lastrowid,)
+    ).fetchone()
+
+    return (
+        jsonify(
+            {
+                "id": row["id"],
+                "username": row["username"],
+                "email": row["email"],
+            }
+        ),
+        201,
+    )
 
 
 @app.get("/recipes")
