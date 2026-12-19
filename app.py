@@ -16,6 +16,14 @@ DATABASE = "recipes.db"
 app = Flask(__name__)
 
 
+import os
+import datetime
+import jwt  # from PyJWT
+from dotenv import load_dotenv
+
+load_dotenv()
+JWT_SECRET = os.getenv("JWT_SECRET")
+
 def hash_password(plain_password: str) -> str:
     return generate_password_hash(plain_password, method="pbkdf2:sha256")
 
@@ -138,14 +146,26 @@ def login():
     if row is None or not verify_password(row["password_hash"], password):
         return jsonify({"error": "invalid username or password"}), 401
 
-    # 5. Success: return safe identity, no password/hash
+        # 5. Success: issue a signed JWT and return safe identity + token
+    user_id = row["id"]
+    username = row["username"]
+
+    now = datetime.datetime.utcnow()
+    payload = {
+        "sub": str(user_id),          # subject must be a STRING for PyJWT 2.10+
+        "username": username,
+        "exp": now + datetime.timedelta(hours=1),  # token expires in 1 hour
+    }
+
+    token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
     return jsonify(
         {
-            "id": row["id"],
-            "username": row["username"],
+            "id": user_id,
+            "username": username,
+            "token": token,
         }
     ), 200
-
 
 @app.get("/recipes")
 def list_recipes():
