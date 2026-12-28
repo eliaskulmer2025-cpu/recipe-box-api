@@ -8,7 +8,6 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from pathlib import Path
 from time import time
 
 import click
@@ -17,9 +16,7 @@ from dotenv import load_dotenv
 from flask import Flask, g, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
-
-BASE_DIR = Path(__file__).resolve().parent
-
+from .config import BASE_DIR, config_map
 
 def create_app(config_name):
     load_dotenv(BASE_DIR.parent / ".env")
@@ -30,10 +27,9 @@ def create_app(config_name):
     if TOKEN_SECONDS <= 0:
         raise RuntimeError("JWT_EXP_SECONDS must be positive.")
     app = Flask(__name__, static_folder=None)
-    app.config.update(
-        DATABASE=os.getenv("RECIPE_DATABASE", str(BASE_DIR / "recipes.db")),
-        MAX_CONTENT_LENGTH=64 * 1024,
-    )
+    if config_name not in config_map:
+        raise ValueError(f"Unknown configuration: {config_name}")
+    app.config.from_object(config_map[config_name]())
 
     # A small offline teaching example, not a comprehensive breached-password list.
     COMMON_PASSWORDS = {
@@ -41,8 +37,8 @@ def create_app(config_name):
         "1234567890123456", "qwerty123456789", "admin123", "letmein",
         "passwordpassword", "iloveyouiloveyou",
     }
-    LOGIN_LIMIT = 10
-    LOGIN_WINDOW = 300
+    LOGIN_LIMIT = app.config["LOGIN_LIMIT"]
+    LOGIN_WINDOW = app.config["LOGIN_WINDOW"]
     DUMMY_HASH = generate_password_hash(
         "unused-dummy-password",
         method="pbkdf2:sha256:600000"
