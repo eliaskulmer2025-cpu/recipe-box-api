@@ -6,7 +6,7 @@ import click
 from dotenv import load_dotenv
 from flask import Flask, jsonify
 
-from . import auth, recipes
+from . import auth
 from .config import BASE_DIR, config_map
 from .db import close_db, get_db, init_db
 from .errors import error
@@ -34,9 +34,12 @@ def create_app(config_name):
         JWT_EXP_SECONDS=TOKEN_SECONDS,
         DUMMY_HASH=auth.hash_password("unused-dummy-password"),
     )
+    from .routes.auth import auth_bp
+    from .routes.recipes import recipes_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(recipes_bp)
     app.teardown_appcontext(close_db)
-    app.register_blueprint(auth.bp)
-    app.register_blueprint(recipes.bp)
 
     @app.cli.command("init-db")
     def init_db_command():
