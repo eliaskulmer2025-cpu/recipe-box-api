@@ -1,39 +1,84 @@
 # Recipe Box API
 
-A small, working Flask + SQLite API for keeping recipes. Full CRUD, clean
-status codes - and **no authentication at all**. Anyone who can reach it can
-read, change, or delete anything. In BE104 you fix that: real users, hashed
-passwords, JSON Web Tokens, ownership rules, and middleware.
+A Flask and SQLite API for public and private recipes. Anyone can read public recipes.
+Sign in to create recipes and view your own private recipes. Only owners and admins
+can edit or delete a recipe. Admins can read all recipes.
 
-## Run it
+## Run locally
 
+Use Python 3.10+ from the repository root.
+
+```sh
+python3 -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements.txt
+cp -n .env.example .env
+python -c 'import secrets; print(secrets.token_hex(32))'
 ```
-python init_db.py
-python app.py
+
+For a new installation, paste the generated value into `JWT_SECRET` in `.env`.
+Keep an existing secret to preserve active tokens. The secret must be at least
+32 bytes. `JWT_EXP_SECONDS` defaults to 3600 and must be positive.
+
+```sh
+python -m flask --app wsgi run
 ```
 
-Requires Python 3.10+ and Flask (`pip install -r requirements.txt`).
+`wsgi.py` selects development mode. Startup initializes `app/recipes.db` or the
+path set by `RECIPE_DATABASE`. Back up an existing database before migration.
+Keep `.env` and database files out of version control.
 
 ## Try it
 
+In a second terminal with the virtual environment active, register a local demo
+account and log in. Registration requires a password of 15–128 characters.
+
+```sh
+api=http://127.0.0.1:5000
+curl -sS "$api/register" -H 'Content-Type: application/json' \
+  -d '{"username":"demo","email":"demo@example.org","password":"local demo phrase 42"}'
+token=$(curl -sS "$api/login" -H 'Content-Type: application/json' \
+  -d '{"username":"demo","password":"local demo phrase 42"}' |
+  python -c 'import json, sys; print(json.load(sys.stdin)["token"])')
+
+curl -sS "$api/recipes" -H "Authorization: Bearer $token" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Toast","ingredients":"bread","is_public":false}'
+curl -sS "$api/recipes" -H "Authorization: Bearer $token"
+curl -sS "$api/recipes"
 ```
-curl http://127.0.0.1:5000/recipes
-curl http://127.0.0.1:5000/recipes/1
-curl -X POST http://127.0.0.1:5000/recipes -H "Content-Type: application/json" \
-     -d '{"title": "Toast", "ingredients": "bread"}'
-curl -X DELETE http://127.0.0.1:5000/recipes/1
-```
+
+The authenticated list includes the private toast recipe. The anonymous list excludes it.
 
 ## Endpoints
 
-| Method | Path | Success | Errors |
+| Method | Path | Access | Success |
 |---|---|---|---|
-| GET | /recipes | 200 | |
-| GET | /recipes/&lt;id&gt; | 200 | 404 |
-| POST | /recipes | 201 | 400 bad body · 409 duplicate title |
-| PATCH | /recipes/&lt;id&gt; | 200 | 400 · 404 · 409 |
-| DELETE | /recipes/&lt;id&gt; | 204 | 404 |
+| GET | `/` | Public | 200 API information |
+| POST | `/register` | Public | 201 account |
+| POST | `/login` | Public | 200 account ID, username, role and token |
+| GET | `/recipes` | Optional token | 200 visible recipes |
+| GET | `/recipes/<id>` | Optional token | 200 recipe |
+| POST | `/recipes` | Signed in | 201 recipe |
+| PATCH | `/recipes/<id>` | Owner or admin | 200 updated recipe |
+| DELETE | `/recipes/<id>` | Owner or admin | 204 empty body |
 
-`is_public` is stored on every recipe but nothing enforces it yet - by the end
-of Unit 3, private recipes will only be visible to their owners.
-Note: Cloned and set up by Elias on 2026-12-16
+Creation requires `title` and `ingredients`. Optional fields are `instructions`
+(default empty) and `is_public` (default true). The server assigns ownership.
+An invalid token returns 401 even on optional-token routes. Login allows 10
+attempts per IP per five-minute window. A 429 response includes `Retry-After`.
+
+## Structure and tests
+
+The factory in `app/__init__.py` registers the `auth` and `recipes` Blueprints
+from `app/auth.py` and `app/recipes.py` without URL prefixes. Both use
+`app/db.py` for SQLite connections and `app/errors.py` for JSON errors.
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+The 11 tests in `tests/test_api.py` use temporary databases and test signing keys.
+They cover routing, account validation, JWTs, rate limits, recipe permissions,
+request limits and failed updates. See the [refactor plan](REFACTOR_PLAN.md)
+for the module responsibilities, test scope and endpoint error codes.

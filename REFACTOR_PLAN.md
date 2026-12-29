@@ -1,6 +1,6 @@
 # Recipe Box API — Refactor Plan
 
-Documentation only. The implementation remains unchanged.
+The Blueprint refactor is implemented. The eight HTTP routes retain their original paths and methods.
 
 ## Responsibility inventory
 
@@ -30,51 +30,43 @@ Documentation only. The implementation remains unchanged.
 
 **Total distinct responsibilities: 23**
 
-## Target layout
+## Implemented structure
 
-Proposed feature-and-layer structure (not implemented):
+| Module | Responsibility |
+|---|---|
+| `wsgi.py` | Create the development application |
+| `app/__init__.py` | Validate settings, register both Blueprints, serve the root route, register CLI commands, initialize SQLite and apply global response hooks and the 413 handler |
+| `app/config.py` | Select database paths, request size and login limits by environment |
+| `app/auth.py` | Register and log in users, hash passwords, limit attempts, issue and verify JWTs, and provide required and optional authentication decorators |
+| `app/recipes.py` | Validate and serialize recipes, filter reads, enforce ownership and admin access, and perform writes |
+| `app/db.py` | Manage request-scoped SQLite connections, teardown, schema creation and migrations |
+| `app/errors.py` | Build JSON errors and set the Bearer challenge for 401 responses |
 
-```text
-recipe-box-api/
-├── app/
-│   ├── __init__.py
-│   ├── config.py
-│   ├── auth/
-│   │   ├── __init__.py
-│   │   ├── routes.py
-│   │   ├── services.py
-│   │   ├── decorators.py
-│   │   └── repository.py
-│   ├── users/
-│   │   ├── __init__.py
-│   │   ├── services.py
-│   │   └── repository.py
-│   ├── recipes/
-│   │   ├── __init__.py
-│   │   ├── routes.py
-│   │   ├── services.py
-│   │   ├── repository.py
-│   │   └── validators.py
-│   ├── database/
-│   │   ├── __init__.py
-│   │   ├── connection.py
-│   │   └── migrations.py
-│   ├── utils/
-│   │   ├── __init__.py
-│   │   └── errors.py
-│   └── cli.py
-├── tests/
-│   ├── test_auth.py
-│   └── test_recipes.py
-├── .env
-├── .gitignore
-├── requirements.txt
-├── recipes.db
-├── REFACTOR_PLAN.md
-└── run.py
-```
+Both Blueprints register without URL prefixes. Flask endpoint names now include
+the Blueprint name, so internal URL generation uses `url_for("auth.login")` or
+`url_for("recipes.list_recipes")`. The root endpoint remains `hello`.
 
-The application initialization module will register routes, CLI commands, error handlers, and lifecycle hooks. Feature modules will separate HTTP handling, business logic, and database access. The local .env and database should remain excluded from version control.
+The factory keeps `init-db`, `make-admin` and `assign-owner` available through
+the Flask CLI. Authentication reads the current role from SQLite on each
+authenticated request. PATCH and DELETE check ownership inside the same
+write transaction as the mutation.
+
+## Regression coverage
+
+Run `python -m unittest discover -s tests -v` from the repository root with
+the virtual environment active. All 11 tests in `tests/test_api.py` passed
+against the original and refactored implementations. The original run adjusted
+the mocked clock import path to match the old module.
+
+- Routing checks cover paths, HTTP methods, trailing slashes, 404 and 405 responses.
+- Account tests cover password rules, duplicate accounts, role injection and generic login failures.
+- Token tests cover invalid signatures, missing claims, invalid subjects, expiration, unknown users and isolation between app instances.
+- Rate-limit tests cover the IP boundary, retry delay and window reset.
+- Recipe tests cover public and private reads, owner and admin access, denied writes, validation order and unchanged data after rejected updates.
+- Response checks cover JSON bodies, malformed and oversized requests, cache headers, Bearer challenges and empty 204 responses.
+
+Remaining coverage gaps include legacy schema migrations, the `assign-owner`
+command and simultaneous writes from multiple connections.
 
 ## Acceptance list
 
@@ -84,9 +76,9 @@ Preserve the existing public API contract throughout any future refactor. JSON e
 - **POST /register** — JSON object with username, email, and password; no authentication. 201 returns id, username, email, and role (user), never a password hash. 400 for invalid data, 409 for duplicate username or email, 413 for oversized body.
 - **POST /login** — JSON username and password; no authentication. 200 returns id, username, role, and JWT token. 400 for invalid data, 401 for invalid credentials, 429 for too many attempts with a Retry-After header, 413 for oversized body.
 - **GET /recipes** — Optional Bearer token. 200 returns an array of recipe objects (id, title, ingredients, instructions, is_public, owner_id), ordered by ID. Anonymous callers see public recipes; authenticated users also see their own private recipes; admins see all. 401 for invalid or expired supplied tokens.
-- **GET /recipes/<int:recipe_id>** — Integer recipe ID in path; optional Bearer token. 200 returns a single recipe object. 401 for invalid/expired token or unauthenticated private recipe access, 403 for unauthorized private access, 404 for missing recipe.
+- **GET `/recipes/<int:recipe_id>`** — Integer recipe ID in path; optional Bearer token. 200 returns a single recipe object. 401 for invalid/expired token or unauthenticated private recipe access, 403 for unauthorized private access, 404 for missing recipe.
 - **POST /recipes** — Valid Bearer token and JSON title/ingredients; optional instructions and boolean is_public. 201 returns the created recipe object with server-assigned owner_id. 400 for invalid fields, 401 for missing/invalid/expired token, 413 for oversized body.
-- **PATCH /recipes/<int:recipe_id>** — Integer ID, valid Bearer token, and a nonempty JSON object containing allowed recipe fields (title, ingredients, instructions, is_public). Owner or admin only. 200 returns the updated recipe object. 400 for invalid fields, 401 for missing/invalid/expired token, 403 for unauthorized access, 404 for missing recipe, 413 for oversized body.
-- **DELETE /recipes/<int:recipe_id>** — Integer ID and valid Bearer token; owner or admin only. 204 returns an empty body after deletion. 401 for missing/invalid/expired token, 403 for unauthorized access, 404 for missing recipe.
+- **PATCH `/recipes/<int:recipe_id>`** — Integer ID, valid Bearer token, and a nonempty JSON object containing allowed recipe fields (title, ingredients, instructions, is_public). Owner or admin only. 200 returns the updated recipe object. 400 for invalid fields, 401 for missing/invalid/expired token, 403 for unauthorized access, 404 for missing recipe, 413 for oversized body.
+- **DELETE `/recipes/<int:recipe_id>`** — Integer ID and valid Bearer token; owner or admin only. 204 returns an empty body after deletion. 401 for missing/invalid/expired token, 403 for unauthorized access, 404 for missing recipe.
 
 **Total acceptance items: 8**
