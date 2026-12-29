@@ -5,11 +5,13 @@ import os
 import click
 from dotenv import load_dotenv
 from flask import Flask, jsonify
+from sqlalchemy import URL
 
 from . import auth
 from .config import BASE_DIR, config_map
 from .db import close_db, get_db, init_db
 from .errors import error
+from .extensions import db
 
 
 def create_app(config_name):
@@ -30,10 +32,13 @@ def create_app(config_name):
     app.config.from_object(config_map[config_name]())
 
     app.config.update(
+        SQLALCHEMY_DATABASE_URI=URL.create("sqlite", database=app.config["DATABASE"]),
         JWT_SECRET=JWT_SECRET,
         JWT_EXP_SECONDS=TOKEN_SECONDS,
         DUMMY_HASH=auth.hash_password("unused-dummy-password"),
     )
+    db.init_app(app)
+
     from .routes.auth import auth_bp
     from .routes.recipes import recipes_bp
 

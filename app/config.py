@@ -18,8 +18,8 @@ class DevelopmentConfig(Config):
     DEBUG = True
 
     def __init__(self):
-        # Keep the existing development database or its environment override.
-        path = os.getenv("RECIPE_DATABASE", str(BASE_DIR / "recipes.db"))
+        default_path = BASE_DIR.parent / "instance" / "recipes.db"
+        path = os.getenv("RECIPE_DATABASE", str(default_path))
         self.DATABASE = str(Path(path).expanduser().resolve())
 
 
