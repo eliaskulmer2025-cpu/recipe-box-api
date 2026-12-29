@@ -9,6 +9,7 @@ from ..recipes import (
     require_recipe_owner_or_admin,
     validate_recipe,
 )
+from ..services import recipe_service
 
 recipes_bp = Blueprint("recipes", __name__)
 
@@ -51,19 +52,9 @@ def get_recipe(recipe_id):
 @require_auth
 def create_recipe():
     data = request.get_json(silent=True)
-    problem = validate_recipe(data, creating=True)
+    problem, row = recipe_service.create_recipe(data, g.current_user_id)
     if problem:
         return error(problem, 400)
-    db = get_db()
-    with db:
-        cur = db.execute(
-            """INSERT INTO recipes
-               (title, ingredients, instructions, is_public, owner_id)
-               VALUES (?, ?, ?, ?, ?)""",
-            (data["title"], data["ingredients"], data.get("instructions", ""),
-             int(data.get("is_public", True)), g.current_user_id),
-        )
-        row = db.execute("SELECT * FROM recipes WHERE id = ?", (cur.lastrowid,)).fetchone()
     return jsonify(recipe_to_dict(row)), 201
 
 
