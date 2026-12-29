@@ -18,14 +18,19 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .config import BASE_DIR, config_map
 
+
 def create_app(config_name):
     load_dotenv(BASE_DIR.parent / ".env")
-    JWT_SECRET = os.getenv("JWT_SECRET", "")
+    JWT_SECRET = os.getenv("JWT_SECRET")
+    if not JWT_SECRET:
+        raise RuntimeError("JWT_SECRET environment variable is required.")
     if len(JWT_SECRET.encode("utf-8")) < 32:
-        raise RuntimeError("Set a strong JWT_SECRET (at least 32 bytes) in .env.")
+        raise RuntimeError("JWT_SECRET must be at least 32 bytes.")
+
     TOKEN_SECONDS = int(os.getenv("JWT_EXP_SECONDS", "3600"))
     if TOKEN_SECONDS <= 0:
         raise RuntimeError("JWT_EXP_SECONDS must be positive.")
+
     app = Flask(__name__, static_folder=None)
     if config_name not in config_map:
         raise ValueError(f"Unknown configuration: {config_name}")
