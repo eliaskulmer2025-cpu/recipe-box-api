@@ -3,7 +3,7 @@ from functools import wraps
 from flask import g
 
 from .auth import require_auth
-from .db import get_db
+from .data.recipes import recipe_for_write
 from .errors import error
 
 
@@ -18,10 +18,8 @@ def recipe_to_dict(row):
     }
 
 
-def can_manage_recipe(recipe):
-    return g.current_user_id is not None and (
-        g.current_role == "admin" or recipe["owner_id"] == g.current_user_id
-    )
+def can_manage_recipe(recipe, user_id, role):
+    return user_id is not None and (role == "admin" or recipe["owner_id"] == user_id)
 
 
 def require_recipe_owner_or_admin(view):
@@ -29,23 +27,12 @@ def require_recipe_owner_or_admin(view):
     @require_auth
     @wraps(view)
     def wrapped(recipe_id, *args, **kwargs):
-        db = get_db()
-        # Keep the ownership check and mutation in the same write transaction.
-        db.execute("BEGIN IMMEDIATE")
-        recipe = db.execute(
-            "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
-        ).fetchone()
-        if recipe is None:
-            db.rollback()
-            return error("recipe not found", 404)
-        if not can_manage_recipe(recipe):
-            db.rollback()
-            return error("forbidden", 403)
-        try:
+        with recipe_for_write(recipe_id) as recipe:
+            if recipe is None:
+                return error("recipe not found", 404)
+            if not can_manage_recipe(recipe, g.current_user_id, g.current_role):
+                return error("forbidden", 403)
             return view(recipe_id, *args, **kwargs)
-        finally:
-            if db.in_transaction:
-                db.rollback()
     return wrapped
 
 

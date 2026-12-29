@@ -1,6 +1,6 @@
 # Recipe Box API — Refactor Plan
 
-The Blueprint refactor is implemented. The eight HTTP routes retain their original paths and methods.
+The Blueprint refactor is implemented. The eight original HTTP routes retain their original paths and methods.
 
 ## Responsibility inventory
 
@@ -37,8 +37,12 @@ The Blueprint refactor is implemented. The eight HTTP routes retain their origin
 | `wsgi.py` | Create the development application |
 | `app/__init__.py` | Validate settings, register both Blueprints, serve the root route, register CLI commands, initialize SQLite and apply global response hooks and the 413 handler |
 | `app/config.py` | Select database paths, request size and login limits by environment |
-| `app/routes/auth.py` | Define `auth_bp`, handle registration and login, and issue JWTs |
-| `app/routes/recipes.py` | Define `recipes_bp`, handle all five recipe routes, filter reads by visibility and perform writes |
+| `app/routes/auth.py` | Define `auth_bp`, enforce the login limit before parsing requests and translate service results into HTTP responses |
+| `app/services/auth_service.py` | Validate registration and login data, hash and verify passwords through shared helpers and issue JWTs |
+| `app/data/users.py` | Insert accounts and retrieve credentials for login |
+| `app/services/recipe_service.py` | Select visible or owned recipes, check read permissions, validate creates and edits, and delegate writes |
+| `app/data/recipes.py` | Run recipe queries and manage the write transaction for ownership checks and mutations |
+| `app/routes/recipes.py` | Define `recipes_bp`, translate requests and responses for all six recipe routes |
 | `app/auth.py` | Hash and verify passwords, limit login attempts, verify JWTs and provide required and optional authentication decorators |
 | `app/recipes.py` | Validate and serialize recipes, check owner and admin permissions and wrap updates and deletes in write transactions |
 | `app/db.py` | Manage request-scoped SQLite connections, teardown, schema creation and migrations |
@@ -57,9 +61,7 @@ write transaction as the mutation.
 ## Regression coverage
 
 Run `python -m unittest discover -s tests -v` from the repository root with
-the virtual environment active. All 11 tests in `tests/test_api.py` passed
-against the original and refactored implementations. The original run adjusted
-the mocked clock import path to match the old module.
+the virtual environment active. The 17 tests in `tests/test_api.py` use temporary SQLite databases.
 
 - Routing checks cover paths, HTTP methods, trailing slashes, 404 and 405 responses.
 - Account tests cover password rules, duplicate accounts, role injection and generic login failures.
@@ -83,5 +85,6 @@ Preserve the existing public API contract throughout any future refactor. JSON e
 - **POST /recipes** — Valid Bearer token and JSON title/ingredients; optional instructions and boolean is_public. 201 returns the created recipe object with server-assigned owner_id. 400 for invalid fields, 401 for missing/invalid/expired token, 413 for oversized body.
 - **PATCH `/recipes/<int:recipe_id>`** — Integer ID, valid Bearer token, and a nonempty JSON object containing allowed recipe fields (title, ingredients, instructions, is_public). Owner or admin only. 200 returns the updated recipe object. 400 for invalid fields, 401 for missing/invalid/expired token, 403 for unauthorized access, 404 for missing recipe, 413 for oversized body.
 - **DELETE `/recipes/<int:recipe_id>`** — Integer ID and valid Bearer token; owner or admin only. 204 returns an empty body after deletion. 401 for missing/invalid/expired token, 403 for unauthorized access, 404 for missing recipe.
+- **GET `/recipes/mine` (new)** — Requires a Bearer token. Returns 200 with the caller’s own public and private recipes in ID order, or an empty array. Admins see only their own recipes here. Missing, invalid or expired tokens return 401.
 
-**Total acceptance items: 8**
+**Total acceptance items: 8 original routes and 1 addition.**

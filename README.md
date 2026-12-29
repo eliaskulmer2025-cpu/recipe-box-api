@@ -45,6 +45,7 @@ curl -sS "$api/recipes" -H "Authorization: Bearer $token" \
   -H 'Content-Type: application/json' \
   -d '{"title":"Toast","ingredients":"bread","is_public":false}'
 curl -sS "$api/recipes" -H "Authorization: Bearer $token"
+curl -sS "$api/recipes/mine" -H "Authorization: Bearer $token"
 curl -sS "$api/recipes"
 ```
 
@@ -58,6 +59,7 @@ The authenticated list includes the private toast recipe. The anonymous list exc
 | POST | `/register` | Public | 201 account |
 | POST | `/login` | Public | 200 account ID, username, role and token |
 | GET | `/recipes` | Optional token | 200 visible recipes |
+| GET | `/recipes/mine` | Signed in | 200 own public and private recipes, even for admins |
 | GET | `/recipes/<id>` | Optional token | 200 recipe |
 | POST | `/recipes` | Signed in | 201 recipe |
 | PATCH | `/recipes/<id>` | Owner or admin | 200 updated recipe |
@@ -76,7 +78,12 @@ registers two Blueprints without URL prefixes.
 | Route module | Blueprint | Routes |
 |---|---|---|
 | [app/routes/auth.py](app/routes/auth.py) | `auth_bp` | `POST /register` and `POST /login` |
-| [app/routes/recipes.py](app/routes/recipes.py) | `recipes_bp` | Five routes for listing, reading, creating, updating and deleting recipes |
+| [app/routes/recipes.py](app/routes/recipes.py) | `recipes_bp` | Six routes including the owner-only list |
+
+[The auth service](app/services/auth_service.py) validates registration and login
+data, verifies credentials and issues JWTs. [User data helpers](app/data/users.py)
+insert and look up accounts. [The recipe service](app/services/recipe_service.py) selects which recipes each caller can see and validates writes.
+[Recipe data helpers](app/data/recipes.py) run the SQLite queries.
 
 [app/auth.py](app/auth.py) provides password, rate limit and token verification
 helpers. [app/recipes.py](app/recipes.py) handles validation, serialization and
@@ -87,7 +94,7 @@ ownership checks. Both Blueprints use `app/db.py` for SQLite connections and
 python -m unittest discover -s tests -v
 ```
 
-The 11 tests in `tests/test_api.py` use temporary databases and test signing keys.
+The 17 tests in `tests/test_api.py` use temporary databases and test signing keys.
 They cover routing, account validation, JWTs, rate limits, recipe permissions,
 request limits and failed updates. See the [refactor plan](REFACTOR_PLAN.md)
 for the module responsibilities, test scope and endpoint error codes.

@@ -98,6 +98,7 @@ class ApiTests(unittest.TestCase):
             "/login": {"POST", "OPTIONS"},
             "/register": {"POST", "OPTIONS"},
             "/recipes": {"GET", "HEAD", "OPTIONS", "POST"},
+            "/recipes/mine": {"GET", "HEAD", "OPTIONS"},
             "/recipes/<int:recipe_id>": {"GET", "HEAD", "OPTIONS", "PATCH", "DELETE"},
         }
         actual = {}
@@ -201,3 +202,69 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.get_json(), dict(error="missing or invalid token"))
         self.check("GET", "/recipes", 200, [], first)
+
+    def test_login_limit_precedes_body_parsing(self):
+        oversized = {"password": "x" * 65536}
+        with patch("app.auth.time.time", return_value=3001):
+            self.check("POST", "/login", 413, dict(error="request body too large"), json=oversized)
+            for _ in range(9):
+                self.check("POST", "/login", 400, dict(error="username is required"), json={})
+            response = self.check("POST", "/login", 429,
+                                  dict(error="too many login attempts; try again later"), json=oversized)
+            self.assertEqual(response.headers["Retry-After"], "299")
+
+    def test_recipe_creation_limits_and_ownership(self):
+        owner = self.account("alice", 1)
+        self.check("POST", "/recipes", 413, dict(error="request body too large"),
+                   owner, json={"title": "a" * 65536})
+        self.check("POST", "/recipes", 400,
+                   dict(error="unsupported recipe fields; ownership is assigned by the server"),
+                   owner, json=dict(title="Soup", ingredients="Water", owner_id=2))
+        self.check("GET", "/recipes", 200, [], owner)
+
+    def test_mixed_recipe_visibility_and_order(self):
+        alice = self.account("alice", 1)
+        bob = self.account("bob", 2)
+        rows = []
+        for uid, headers, public in [(1, alice, False), (2, bob, True), (2, bob, False)]:
+            data = dict(title="Tea", ingredients="Water", is_public=public)
+            row = dict(data, owner_id=uid, instructions="", id=len(rows) + 1)
+            self.check("POST", "/recipes", 201, row, headers, json=data)
+            rows.append(row)
+        self.check("GET", "/recipes", 200, [rows[1]])
+        self.check("GET", "/recipes", 200, rows[:2], alice)
+        self.check("GET", "/recipes", 200, rows[1:], bob)
+        runner = self.app.test_cli_runner()
+        self.assertEqual(runner.invoke(args=["make-admin", "alice"]).exit_code, 0)
+        self.check("GET", "/recipes", 200, rows, alice)
+        self.check("PATCH", "/recipes/3", 200, dict(rows[2], title="Coffee"),
+                   alice, json={"title": "Coffee"})
+
+    def test_mine_requires_authentication(self):
+        for headers in (None, {"Authorization": "Bearer bad"}):
+            self.check("GET", "/recipes/mine", 401, dict(error="missing or invalid token"), headers)
+        expired = jwt.encode({"sub": "1", "exp": 1}, self.secret, algorithm="HS256")
+        self.check("GET", "/recipes/mine", 401, dict(error="token expired, please log in again"),
+                   {"Authorization": "Bearer " + expired})
+
+    def test_mine_only_returns_owned_recipes_even_for_admins(self):
+        alice = self.account("alice", 1)
+        bob = self.account("bob", 2)
+        self.check("GET", "/recipes/mine", 200, [], alice)
+        rows = []
+        for uid, headers, public in [(1, alice, True), (2, bob, True),
+                                     (1, alice, False), (2, bob, False)]:
+            data = dict(title="Tea", ingredients="Water", is_public=public)
+            row = dict(data, owner_id=uid, instructions="", id=len(rows) + 1)
+            self.check("POST", "/recipes", 201, row, headers, json=data)
+            rows.append(row)
+        self.check("GET", "/recipes/mine", 200, rows[::2], alice)
+        self.check("GET", "/recipes/mine?owner_id=1", 200, rows[1::2], bob)
+        runner = self.app.test_cli_runner()
+        self.assertEqual(runner.invoke(args=["make-admin", "alice"]).exit_code, 0)
+        self.check("GET", "/recipes/mine", 200, rows[::2], alice)
+
+    def test_invalid_token_rejected_before_recipe_lookup(self):
+        for method in ("GET", "PATCH", "DELETE"):
+            self.check(method, "/recipes/1", 401, dict(error="missing or invalid token"),
+                       {"Authorization": "Bearer bad"})
