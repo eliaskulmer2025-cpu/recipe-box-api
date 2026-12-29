@@ -70,9 +70,18 @@ attempts per IP per five-minute window. A 429 response includes `Retry-After`.
 
 ## Structure and tests
 
-The factory in `app/__init__.py` registers the `auth` and `recipes` Blueprints
-from `app/auth.py` and `app/recipes.py` without URL prefixes. Both use
-`app/db.py` for SQLite connections and `app/errors.py` for JSON errors.
+`create_app()` in [app/__init__.py](app/__init__.py) serves `GET /` and
+registers two Blueprints without URL prefixes.
+
+| Route module | Blueprint | Routes |
+|---|---|---|
+| [app/routes/auth.py](app/routes/auth.py) | `auth_bp` | `POST /register` and `POST /login` |
+| [app/routes/recipes.py](app/routes/recipes.py) | `recipes_bp` | Five routes for listing, reading, creating, updating and deleting recipes |
+
+[app/auth.py](app/auth.py) provides password, rate limit and token verification
+helpers. [app/recipes.py](app/recipes.py) handles validation, serialization and
+ownership checks. Both Blueprints use `app/db.py` for SQLite connections and
+`app/errors.py` for JSON errors.
 
 ```sh
 python -m unittest discover -s tests -v

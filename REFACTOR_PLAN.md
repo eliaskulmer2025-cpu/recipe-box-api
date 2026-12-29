@@ -37,12 +37,15 @@ The Blueprint refactor is implemented. The eight HTTP routes retain their origin
 | `wsgi.py` | Create the development application |
 | `app/__init__.py` | Validate settings, register both Blueprints, serve the root route, register CLI commands, initialize SQLite and apply global response hooks and the 413 handler |
 | `app/config.py` | Select database paths, request size and login limits by environment |
-| `app/auth.py` | Register and log in users, hash passwords, limit attempts, issue and verify JWTs, and provide required and optional authentication decorators |
-| `app/recipes.py` | Validate and serialize recipes, filter reads, enforce ownership and admin access, and perform writes |
+| `app/routes/auth.py` | Define `auth_bp`, handle registration and login, and issue JWTs |
+| `app/routes/recipes.py` | Define `recipes_bp`, handle all five recipe routes, filter reads by visibility and perform writes |
+| `app/auth.py` | Hash and verify passwords, limit login attempts, verify JWTs and provide required and optional authentication decorators |
+| `app/recipes.py` | Validate and serialize recipes, check owner and admin permissions and wrap updates and deletes in write transactions |
 | `app/db.py` | Manage request-scoped SQLite connections, teardown, schema creation and migrations |
 | `app/errors.py` | Build JSON errors and set the Bearer challenge for 401 responses |
 
-Both Blueprints register without URL prefixes. Flask endpoint names now include
+`create_app()` imports `auth_bp` and `recipes_bp` from `app/routes/` and registers
+both without URL prefixes. Flask endpoint names include
 the Blueprint name, so internal URL generation uses `url_for("auth.login")` or
 `url_for("recipes.list_recipes")`. The root endpoint remains `hello`.
 
