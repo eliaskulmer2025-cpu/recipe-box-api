@@ -43,13 +43,13 @@ wsgi.py                  create_app("development")
 .env.example             JWT_SECRET, DATABASE_PATH, TEST_DATABASE_PATH, FLASK_DEBUG
 instance/                the database files (created by init_db.py, gitignored)
 init_db.py               applies migrations/ to the database, then seeds it
-migrations/              Flask-Migrate (Alembic): the baseline revision and the servings revision
+migrations/              Flask-Migrate (Alembic): baseline, servings and ratings
 check_testing_app.py     the Unit 1 Lesson 9 test script (a second app for testing)
 REFACTOR_PLAN.md         the acceptance list
 app/__init__.py          create_app(config_name)
 app/config.py            Config, DevelopmentConfig, TestingConfig, ProductionConfig
 app/extensions.py        db, migrate, cache, limiter; plus the SQLite foreign-key switch
-app/models.py            User and Recipe, with the foreign key and the one-to-many relationship
+app/models.py            User, Recipe and Rating relationships
 app/services/            recipe_service.py, auth_service.py (the business rules, through the ORM)
 app/routes/              auth.py, recipes.py (HTTP in, JSON out)
 app/middleware.py        the before_request token check and the decorators
@@ -57,3 +57,12 @@ CACHING_NOTES.md         what is cached, how to measure it, what freshness was t
 NEVER_CACHE.md           endpoints that must never be cached, with reasons
 RATE_LIMITS.md           what is limited, why, and the 429 loop
 ```
+
+## Recipe ratings
+
+Run `flask --app wsgi db upgrade` on an existing checkout. Run `python -m unittest -v` for isolated tests.
+
+- `GET /recipes/<id>/ratings/average` returns the average and count for a visible recipe. An unrated recipe returns `{"recipe_id": 1, "average": null, "count": 0}` for ID 1.
+- `PUT /recipes/<id>/rating` requires a Bearer token. Send only `{"score": 4}` with an integer from 1 through 5. A repeat request replaces your previous score. Both cases return 200 with the recipe ID, user ID and score.
+
+The same visibility rules apply as for reading a recipe. Only owners and admins can access private recipes. Deleting a recipe removes its ratings.

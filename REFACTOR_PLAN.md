@@ -38,3 +38,9 @@ same status code and the same body before and after (demo data from init_db.py).
 ## Smoke check (mid-unit lessons)
 
 Register a user, log in as that user, list recipes with the token.
+
+## Recipe ratings
+
+- `PUT /recipes/<id>/rating` lets a signed-in user submit or replace one score from 1 to 5 per visible recipe. Migration `6126b8101610` adds the ratings table.
+- `GET /recipes/<id>/ratings/average` checks visibility before reading the average and count. In `app/services/recipe_service.py`, `rating_average()` caches these values in SimpleCache under `recipe_rating:<id>` for 60 seconds.
+- After a rating write or recipe deletion commits, call `cache.delete(_rating_key(recipe_id))` to invalidate that recipe in the current process. Other workers keep their own entries until expiry.

@@ -44,3 +44,15 @@ def update_recipe(recipe_id):
 def delete_recipe(recipe_id):
     recipe_service.delete_recipe(recipe_id, g.current_user)
     return "", 204
+
+
+@recipes_bp.get("/<int:recipe_id>/ratings/average")
+def rating_average(recipe_id):
+    return jsonify(recipe_service.rating_average(recipe_id, g.current_user))
+
+
+@recipes_bp.put("/<int:recipe_id>/rating")
+@login_required
+def put_rating(recipe_id):
+    data = request.get_json(silent=True)
+    return jsonify(recipe_service.put_rating(recipe_id, data, g.current_user))

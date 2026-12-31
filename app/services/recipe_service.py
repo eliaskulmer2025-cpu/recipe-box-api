@@ -5,10 +5,11 @@ Every read and write goes through the ORM session.
 
 from datetime import datetime, timezone
 
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 
 from ..extensions import cache, db
-from ..models import Recipe, User
+from ..models import Rating, Recipe, User
 from . import ServiceError
 
 
@@ -63,14 +64,18 @@ def _find(recipe_id):
     return recipe
 
 
-def get_recipe(recipe_id, user):
+def _visible_recipe(recipe_id, user):
     recipe = _find(recipe_id)
     if not recipe.is_public:
         if user is None:
             raise ServiceError("authentication required", 401)
         if not is_owner_or_admin(user, recipe):
             raise ServiceError("this recipe is private", 403)
-    return recipe.to_dict()
+    return recipe
+
+
+def get_recipe(recipe_id, user):
+    return _visible_recipe(recipe_id, user).to_dict()
 
 
 def _servings(data):
@@ -150,3 +155,48 @@ def delete_recipe(recipe_id, user):
     db.session.delete(recipe)
     db.session.commit()
     _recipes_changed()
+    cache.delete(_rating_key(recipe_id))
+
+
+def _rating_key(recipe_id):
+    return f"recipe_rating:{recipe_id}"
+
+
+def rating_average(recipe_id, user):
+    # Check visibility on every request, including cache hits.
+    _visible_recipe(recipe_id, user)
+    key = _rating_key(recipe_id)
+    summary = cache.get(key)
+    if summary is None:
+        average, count = db.session.execute(
+            db.select(db.func.avg(Rating.score), db.func.count(Rating.id))
+            .where(Rating.recipe_id == recipe_id)
+        ).one()
+        summary = {"recipe_id": recipe_id, "average": average, "count": count}
+        cache.set(key, summary, timeout=60)
+    return summary
+
+
+def put_rating(recipe_id, data, user):
+    _visible_recipe(recipe_id, user)
+    if not isinstance(data, dict) or set(data) != {"score"}:
+        raise ServiceError("provide only the score field", 400)
+    score = data["score"]
+    if type(score) is not int or not 1 <= score <= 5:
+        raise ServiceError("score must be an integer from 1 to 5", 400)
+    if db.session.get(User, user["id"]) is None:
+        raise ServiceError("authentication required", 401)
+
+    # One atomic upsert even when the same user submits concurrent requests.
+    values = {"recipe_id": recipe_id, "user_id": user["id"], "score": score}
+    statement = insert(Rating).values(**values).on_conflict_do_update(
+        index_elements=[Rating.user_id, Rating.recipe_id], set_={"score": score}
+    )
+    try:
+        db.session.execute(statement)
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise ServiceError("recipe or user no longer available", 409) from exc
+    cache.delete(_rating_key(recipe_id))
+    return values

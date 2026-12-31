@@ -28,3 +28,11 @@ a backstop.
 ## Not cached
 The recipe list and single recipes: their answers depend on who is asking
 (private recipes), and an edit must show up at once.
+
+## Rating averages
+
+GET /recipes/<id>/ratings/average checks visibility before reading the aggregate
+under `recipe_rating:<id>`. A 60-second timeout limits repeated aggregation.
+Successful rating writes and recipe deletions evict that recipe's entry after
+commit. SimpleCache is process-local, so other workers can retain stale
+aggregates until expiry.

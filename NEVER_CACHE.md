@@ -9,6 +9,7 @@
 | GET /recipes | The answer depends on who is asking (a user also sees their own private recipes, an admin sees all). |
 | GET /recipes/<id> | A private recipe is only for its owner or an admin, and an edit must show up at once. |
 | POST, PATCH, DELETE /recipes... | Writes change data; they are never cached, and they clear /recipes/stats. |
+| PUT /recipes/<id>/rating | Each submission must authenticate the caller, validate the score and save it. |
 
-Cached: GET /recipes/stats only (public data, the same for every caller,
-cleared on every recipe write). See CACHING_NOTES.md.
+The public statistics response and per-recipe rating aggregates use caching.
+The rating endpoint checks visibility on every request. See CACHING_NOTES.md.
