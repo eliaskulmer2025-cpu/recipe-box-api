@@ -5,6 +5,8 @@ init_app(app) in the factory, settings from the config class.
 """
 
 from flask_caching import Cache
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import event
@@ -13,6 +15,7 @@ from sqlalchemy.engine import Engine
 db = SQLAlchemy()
 migrate = Migrate()
 cache = Cache()
+limiter = Limiter(key_func=get_remote_address, default_limits=[])
 
 
 @event.listens_for(Engine, "connect")
