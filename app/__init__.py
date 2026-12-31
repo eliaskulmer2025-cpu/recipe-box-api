@@ -5,11 +5,12 @@ import os
 import click
 from dotenv import load_dotenv
 from flask import Flask, jsonify
-from sqlalchemy import URL
+from sqlalchemy import URL, event
 
 from . import auth
 from .config import BASE_DIR, config_map
-from .db import close_db, get_db, init_db
+from .data.models import Recipe, User
+from .data.schema import initialize_schema
 from .errors import error
 from .extensions import db
 
@@ -32,6 +33,7 @@ def create_app(config_name):
     app.config.from_object(config_map[config_name]())
 
     app.config.update(
+        SQLALCHEMY_ENGINE_OPTIONS={"connect_args": {"timeout": 10}},
         SQLALCHEMY_DATABASE_URI=URL.create("sqlite", database=app.config["DATABASE"]),
         JWT_SECRET=JWT_SECRET,
         JWT_EXP_SECONDS=TOKEN_SECONDS,
@@ -39,29 +41,32 @@ def create_app(config_name):
     )
     db.init_app(app)
 
+    # SQLite requires foreign keys to be enabled for each connection.
+    with app.app_context():
+        @event.listens_for(db.engine, "connect")
+        def enable_foreign_keys(connection, record):
+            connection.execute("PRAGMA foreign_keys = ON").close()
+
     from .routes.auth import auth_bp
     from .routes.recipes import recipes_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(recipes_bp)
-    app.teardown_appcontext(close_db)
 
     @app.cli.command("init-db")
     def init_db_command():
-        init_db()
+        initialize_schema()
         click.echo("Database initialized.")
 
     @app.cli.command("make-admin")
     @click.argument("username")
     def make_admin(username):
         """Promote an existing account locally; no public route can set roles."""
-        db = get_db()
-        with db:
-            cursor = db.execute(
-                "UPDATE users SET role = 'admin' WHERE username = ?", (username,)
-            )
-            if cursor.rowcount != 1:
+        with db.session.begin():
+            user = db.session.scalar(db.select(User).where(User.username == username))
+            if user is None:
                 raise click.ClickException("User not found.")
+            user.role = "admin"
         click.echo("Admin role assigned.")
 
     @app.cli.command("assign-owner")
@@ -69,18 +74,16 @@ def create_app(config_name):
     @click.argument("username")
     def assign_owner(recipe_id, username):
         """Assign a legacy, unowned recipe to a confirmed owner."""
-        db = get_db()
-        with db:
-            user = db.execute(
-                "SELECT id FROM users WHERE username = ?", (username,)
-            ).fetchone()
-            if user is None:
+        with db.session.begin():
+            user_id = db.session.scalar(db.select(User.id).where(User.username == username))
+            if user_id is None:
                 raise click.ClickException("User not found.")
-            cursor = db.execute(
-                "UPDATE recipes SET owner_id = ? WHERE id = ? AND owner_id IS NULL",
-                (user["id"], recipe_id),
+            result = db.session.execute(
+                db.update(Recipe)
+                .where(Recipe.id == recipe_id, Recipe.owner_id.is_(None))
+                .values(owner_id=user_id)
             )
-            if cursor.rowcount != 1:
+            if result.rowcount != 1:
                 raise click.ClickException("Recipe missing or already has an owner.")
         click.echo("Recipe owner assigned.")
 
@@ -100,6 +103,6 @@ def create_app(config_name):
 
     # Add missing columns automatically on startup, preserving existing data.
     with app.app_context():
-        init_db()
+        initialize_schema()
 
     return app

@@ -7,6 +7,7 @@ import jwt
 
 from app import create_app
 from app.config import TestingConfig
+from app.extensions import db
 
 
 class ApiTests(unittest.TestCase):
@@ -17,6 +18,8 @@ class ApiTests(unittest.TestCase):
         with patch.dict(os.environ, JWT_SECRET=self.secret, JWT_EXP_SECONDS="3600"), \
                 patch.object(TestingConfig, "DATABASE", folder.name + "/test.db"):
             self.app = create_app("testing")
+        with self.app.app_context():
+            self.addCleanup(db.engine.dispose)
         self.client = self.app.test_client()
 
     def check(self, method, path, status, body, headers=None, **kwargs):
@@ -197,7 +200,10 @@ class ApiTests(unittest.TestCase):
         # Share the database so only the signing key distinguishes these apps.
         with patch.dict(os.environ, JWT_SECRET="second-test-key-" * 3, JWT_EXP_SECONDS="60"), \
                 patch.object(TestingConfig, "DATABASE", self.app.config["DATABASE"]):
-            second = create_app("testing").test_client()
+            second_app = create_app("testing")
+        with second_app.app_context():
+            self.addCleanup(db.engine.dispose)
+        second = second_app.test_client()
         response = second.get("/recipes", headers=first)
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.get_json(), dict(error="missing or invalid token"))
@@ -268,3 +274,48 @@ class ApiTests(unittest.TestCase):
         for method in ("GET", "PATCH", "DELETE"):
             self.check(method, "/recipes/1", 401, dict(error="missing or invalid token"),
                        {"Authorization": "Bearer bad"})
+
+    def test_recipe_insert_rolls_back_on_invalid_owner(self):
+        from sqlalchemy.exc import IntegrityError
+        from app.data.recipes import insert_recipe
+        from app.data.models import Recipe
+
+        self.account("alice", 1)
+        data = dict(title="Tea", ingredients="Water")
+        with self.app.app_context():
+            with self.assertRaises(IntegrityError):
+                insert_recipe(data, 999)
+            row = insert_recipe(data, 1)
+            saved = db.session.execute(db.select(Recipe.id, Recipe.owner_id)).all()
+            self.assertEqual([tuple(r) for r in saved], [(row.id, 1)])
+
+    def test_legacy_schema_and_owner_assignment(self):
+        from sqlalchemy import create_engine
+
+        path = self.app.config["DATABASE"] + ".legacy"
+        engine = create_engine("sqlite:///" + path)
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, email TEXT, password_hash TEXT)"
+            )
+            conn.exec_driver_sql(
+                "CREATE TABLE recipes (id INTEGER PRIMARY KEY, title TEXT, ingredients TEXT, "
+                "instructions TEXT, is_public INTEGER)"
+            )
+            conn.exec_driver_sql("INSERT INTO users VALUES (1, 'alice', 'alice@example.org', 'unused')")
+            conn.exec_driver_sql("INSERT INTO recipes VALUES (1, 'Tea', 'Water', '', 1)")
+        engine.dispose()
+        with patch.object(TestingConfig, "DATABASE", path), patch.dict(os.environ, JWT_SECRET=self.secret):
+            legacy = create_app("testing")
+        with legacy.app_context():
+            self.addCleanup(db.engine.dispose)
+        runner = legacy.test_cli_runner()
+        self.assertEqual(runner.invoke(args=["init-db"]).exit_code, 0)
+        client = legacy.test_client()
+        self.assertEqual(client.get("/recipes/1").json["owner_id"], None)
+        args = ["assign-owner", "1", "alice"]
+        self.assertEqual(runner.invoke(args=args).exit_code, 0)
+        self.assertNotEqual(runner.invoke(args=args).exit_code, 0)
+        self.assertEqual(client.get("/recipes/1").json,
+                         dict(id=1, owner_id=1, title="Tea", ingredients="Water",
+                              instructions="", is_public=True))

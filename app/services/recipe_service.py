@@ -1,9 +1,17 @@
 from ..data import recipes
+from ..data.models import Recipe
+from ..extensions import db
 from ..recipes import can_manage_recipe, recipe_to_dict, validate_recipe
 
 
 def list_recipes(user_id, role):
-    rows = recipes.list_all() if role == "admin" else recipes.list_visible(user_id)
+    stmt = db.select(Recipe)
+    if role != "admin":
+        visible = Recipe.is_public.is_(True)
+        if user_id is not None:
+            visible = visible | (Recipe.owner_id == user_id)
+        stmt = stmt.where(visible)
+    rows = db.session.scalars(stmt.order_by(Recipe.id))
     return [recipe_to_dict(row) for row in rows]
 
 
@@ -16,7 +24,7 @@ def get_recipe(recipe_id, user_id, role):
     row = recipes.find_recipe(recipe_id)
     if row is None:
         return "recipe not found", 404
-    if not row["is_public"]:
+    if not row.is_public:
         if user_id is None:
             return "authentication required", 401
         if not can_manage_recipe(row, user_id, role):

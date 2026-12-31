@@ -5,7 +5,9 @@ import jwt
 from flask import current_app, g, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .db import get_db
+from .data.models import User
+from .data.users import record_login_attempt
+from .extensions import db
 from .errors import error
 
 # A small offline teaching example, not a comprehensive breached-password list.
@@ -54,13 +56,11 @@ def read_identity(required=True):
         return error("token expired, please log in again", 401)
     except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError):
         return error("missing or invalid token", 401)
-    user = get_db().execute(
-        "SELECT id, role FROM users WHERE id = ?", (user_id,)
-    ).fetchone()
+    user = db.session.get(User, user_id)
     if user is None:
         return error("missing or invalid token", 401)
-    g.current_user_id = user["id"]
-    g.current_role = user["role"]
+    g.current_user_id = user.id
+    g.current_role = user.role
     return None
 
 
@@ -90,18 +90,6 @@ def login_rate_allowed():
     now = int(time.time())
     window = current_app.config["LOGIN_WINDOW"]
     start = now - now % window
-    db = get_db()
-    with db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute("DELETE FROM login_attempts WHERE window_start < ?", (start,))
-        row = db.execute(
-            "SELECT attempts FROM login_attempts WHERE client = ?", (client,)
-        ).fetchone()
-        if row is not None and row["attempts"] >= current_app.config["LOGIN_LIMIT"]:
-            return False, start + window - now
-        db.execute("""
-            INSERT INTO login_attempts (client, window_start, attempts)
-            VALUES (?, ?, 1)
-            ON CONFLICT(client) DO UPDATE SET attempts = attempts + 1
-        """, (client, start))
+    if not record_login_attempt(client, start, current_app.config["LOGIN_LIMIT"]):
+        return False, start + window - now
     return True, 0

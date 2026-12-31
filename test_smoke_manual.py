@@ -1,30 +1,36 @@
 import secrets
-import sqlite3
-from contextlib import closing
 from pathlib import Path
+
+from sqlalchemy import create_engine
+from sqlalchemy.pool import NullPool
 
 from app import create_app
 from app.config import DevelopmentConfig
-from app.db import get_db, init_db
+from app.data.models import User
+from app.extensions import db
 
 
-def user_counts(dev_path):
-    query = "SELECT COUNT(*) FROM users"
-    with closing(sqlite3.connect(dev_path.as_uri() + "?mode=ro", uri=True)) as dev:
-        dev_count = dev.execute(query).fetchone()[0]
-    return dev_count, get_db().execute(query).fetchone()[0]
+def user_counts(dev_engine):
+    query = db.select(db.func.count()).select_from(User)
+    with dev_engine.connect() as dev:
+        return dev.scalar(query), db.session.scalar(query)
 
 
 if __name__ == "__main__":
     app = create_app("testing")
     print("TESTING DB:", app.config["DATABASE"])
     dev_path = Path(DevelopmentConfig().DATABASE)
+    if not dev_path.is_file():
+        raise RuntimeError("Initialize the development database with flask --app wsgi init-db first.")
     if dev_path.samefile(app.config["DATABASE"]):
         raise RuntimeError("Development and testing share a database.")
+    dev_engine = create_engine(
+        f"sqlite:///{dev_path.as_uri()}?mode=ro&uri=true", poolclass=NullPool
+    )
 
     with app.app_context():
-        init_db()
-        dev_before, test_before = user_counts(dev_path)
+        db.create_all()
+        dev_before, test_before = user_counts(dev_engine)
 
     client = app.test_client()
     username = "isolation_" + secrets.token_hex(8)
@@ -44,6 +50,11 @@ if __name__ == "__main__":
     print("LOGIN BODY:", login_body)
 
     with app.app_context():
-        dev_after, test_after = user_counts(dev_path)
+        dev_after, test_after = user_counts(dev_engine)
+        db.engine.dispose()
     print(f"DEV USERS ({dev_path.name}): {dev_before} -> {dev_after}")
-    print(f"TEST USERS (recipes_test.db): {test_before} -> {test_after}")
+    print(f"TEST USERS ({Path(app.config['DATABASE']).name}): {test_before} -> {test_after}")
+    if resp.status_code != 201 or login_resp.status_code != 200 or not login_resp.json.get("token"):
+        raise RuntimeError("Registration or login failed.")
+    if dev_after != dev_before or test_after != test_before + 1:
+        raise RuntimeError("Unexpected user counts after registration.")

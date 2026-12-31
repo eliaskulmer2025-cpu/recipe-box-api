@@ -9,17 +9,17 @@ from .errors import error
 
 def recipe_to_dict(row):
     return {
-        "id": row["id"],
-        "title": row["title"],
-        "ingredients": row["ingredients"],
-        "instructions": row["instructions"],
-        "is_public": bool(row["is_public"]),
-        "owner_id": row["owner_id"],
+        "id": row.id,
+        "title": row.title,
+        "ingredients": row.ingredients,
+        "instructions": row.instructions,
+        "is_public": bool(row.is_public),
+        "owner_id": row.owner_id,
     }
 
 
 def can_manage_recipe(recipe, user_id, role):
-    return user_id is not None and (role == "admin" or recipe["owner_id"] == user_id)
+    return user_id is not None and (role == "admin" or recipe.owner_id == user_id)
 
 
 def require_recipe_owner_or_admin(view):

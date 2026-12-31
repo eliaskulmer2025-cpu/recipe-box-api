@@ -24,7 +24,7 @@ Keep an existing secret to preserve active tokens. The secret must be at least
 python -m flask --app wsgi run
 ```
 
-`wsgi.py` selects development mode. Startup initializes `app/recipes.db` or the
+`wsgi.py` selects development mode. Startup initializes `instance/recipes.db` or the
 path set by `RECIPE_DATABASE`. Back up an existing database before migration.
 Keep `.env` and database files out of version control.
 
@@ -87,14 +87,14 @@ insert and look up accounts. [The recipe service](app/services/recipe_service.py
 
 [app/auth.py](app/auth.py) provides password, rate limit and token verification
 helpers. [app/recipes.py](app/recipes.py) handles validation, serialization and
-ownership checks. Both Blueprints use `app/db.py` for SQLite connections and
+ownership checks. Both Blueprints use the Flask-SQLAlchemy session in `app/extensions.py` and
 `app/errors.py` for JSON errors.
 
 ```sh
 python -m unittest discover -s tests -v
 ```
 
-The 17 tests in `tests/test_api.py` use temporary databases and test signing keys.
+The 19 tests in `tests/test_api.py` use temporary databases and test signing keys.
 They cover routing, account validation, JWTs, rate limits, recipe permissions,
 request limits and failed updates. See the [refactor plan](REFACTOR_PLAN.md)
 for the module responsibilities, test scope and endpoint error codes.

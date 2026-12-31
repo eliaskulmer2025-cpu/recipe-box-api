@@ -47,14 +47,14 @@ def login(data):
         raise AuthError("password is required", 400)
     user = find_user_for_login(username.strip())
     # Always perform password verification, including for unknown usernames.
-    valid = verify_password(user["password_hash"] if user else current_app.config["DUMMY_HASH"], password)
+    valid = verify_password(user.password_hash if user else current_app.config["DUMMY_HASH"], password)
     if user is None or not valid:
         raise AuthError("invalid username or password", 401)
     now = datetime.now(timezone.utc)
     token = jwt.encode(
         {
-            "sub": str(user["id"]),
-            "username": user["username"],
+            "sub": str(user.id),
+            "username": user.username,
             "iat": now,
             "exp": now + timedelta(seconds=current_app.config["JWT_EXP_SECONDS"]),
         },
@@ -62,8 +62,8 @@ def login(data):
         algorithm="HS256",
     )
     return {
-        "id": user["id"],
-        "username": user["username"],
-        "role": user["role"],
+        "id": user.id,
+        "username": user.username,
+        "role": user.role,
         "token": token,
     }

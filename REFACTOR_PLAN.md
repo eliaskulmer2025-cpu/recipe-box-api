@@ -45,7 +45,9 @@ The Blueprint refactor is implemented. The eight original HTTP routes retain the
 | `app/routes/recipes.py` | Define `recipes_bp`, translate requests and responses for all six recipe routes |
 | `app/auth.py` | Hash and verify passwords, limit login attempts, verify JWTs and provide required and optional authentication decorators |
 | `app/recipes.py` | Validate and serialize recipes, check owner and admin permissions and wrap updates and deletes in write transactions |
-| `app/db.py` | Manage request-scoped SQLite connections, teardown, schema creation and migrations |
+| `app/extensions.py` | Share a Flask-SQLAlchemy extension with an app-context scoped session |
+| `app/data/models.py` | Map users, recipes and login attempts |
+| `app/data/schema.py` | Create missing tables and upgrade legacy columns and indexes |
 | `app/errors.py` | Build JSON errors and set the Bearer challenge for 401 responses |
 
 `create_app()` imports `auth_bp` and `recipes_bp` from `app/routes/` and registers
@@ -61,7 +63,7 @@ write transaction as the mutation.
 ## Regression coverage
 
 Run `python -m unittest discover -s tests -v` from the repository root with
-the virtual environment active. The 17 tests in `tests/test_api.py` use temporary SQLite databases.
+the virtual environment active. The 19 tests in `tests/test_api.py` use temporary SQLite databases.
 
 - Routing checks cover paths, HTTP methods, trailing slashes, 404 and 405 responses.
 - Account tests cover password rules, duplicate accounts, role injection and generic login failures.
@@ -70,8 +72,8 @@ the virtual environment active. The 17 tests in `tests/test_api.py` use temporar
 - Recipe tests cover public and private reads, owner and admin access, denied writes, validation order and unchanged data after rejected updates.
 - Response checks cover JSON bodies, malformed and oversized requests, cache headers, Bearer challenges and empty 204 responses.
 
-Remaining coverage gaps include legacy schema migrations, the `assign-owner`
-command and simultaneous writes from multiple connections.
+The legacy database test checks startup migration and the `assign-owner` command.
+Concurrent writes from multiple connections remain untested.
 
 ## Acceptance list
 
