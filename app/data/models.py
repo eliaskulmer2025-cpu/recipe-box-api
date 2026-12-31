@@ -13,6 +13,7 @@ class User(db.Model):
     email = db.Column(db.Text, nullable=False, unique=True)
     password_hash = db.Column(db.Text, nullable=False)
     role = db.Column(db.Text, nullable=False, server_default="user")
+    recipes = db.relationship("Recipe", back_populates="owner")
 
 
 class Recipe(db.Model):
@@ -28,6 +29,7 @@ class Recipe(db.Model):
     instructions = db.Column(db.Text, nullable=False, server_default="")
     is_public = db.Column(db.Boolean(create_constraint=True), nullable=False, server_default=db.text("1"))
     owner_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    owner = db.relationship("User", back_populates="recipes")
 
 
 class LoginAttempt(db.Model):
