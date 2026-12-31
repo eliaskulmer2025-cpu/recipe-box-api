@@ -1,7 +1,7 @@
 from flask import Flask, jsonify
 
 from .config import config_by_name
-from .extensions import db, migrate
+from .extensions import cache, db, migrate
 from .middleware import load_current_user
 from .services import ServiceError
 
@@ -20,6 +20,9 @@ def create_app(config_name="development"):
 
     db.init_app(app)
     migrate.init_app(app, db)
+    cache.init_app(app, config={
+        "CACHE_TYPE": "SimpleCache", "CACHE_DEFAULT_TIMEOUT": 60,
+    })
     app.before_request(load_current_user)
     app.register_error_handler(ServiceError, handle_service_error)
 

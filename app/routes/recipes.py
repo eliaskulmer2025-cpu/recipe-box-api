@@ -1,12 +1,20 @@
 from flask import Blueprint, g, jsonify, request
 
+from ..extensions import cache
 from ..middleware import login_required
 from ..services import recipe_service
 
 recipes_bp = Blueprint("recipes", __name__)
 
 
+def _recipe_list_key():
+    user = g.current_user
+    return f"recipes:{user['id']}:{user['role']}" if user else "recipes:anonymous"
+
+
+# Writes clear this process's lists. Other workers can lag by up to 30 seconds.
 @recipes_bp.get("")
+@cache.cached(timeout=30, make_cache_key=_recipe_list_key)
 def list_recipes():
     return jsonify(recipe_service.list_recipes(g.current_user))
 

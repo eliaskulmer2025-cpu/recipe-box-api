@@ -4,6 +4,7 @@ The same three steps for every extension: a module-level object here,
 init_app(app) in the factory, settings from the config class.
 """
 
+from flask_caching import Cache
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import event
@@ -11,6 +12,7 @@ from sqlalchemy.engine import Engine
 
 db = SQLAlchemy()
 migrate = Migrate()
+cache = Cache()
 
 
 @event.listens_for(Engine, "connect")

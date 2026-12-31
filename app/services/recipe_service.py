@@ -5,7 +5,7 @@ Every read and write goes through the ORM session.
 
 from sqlalchemy.exc import IntegrityError
 
-from ..extensions import db
+from ..extensions import cache, db
 from ..models import Recipe, User
 from . import ServiceError
 
@@ -47,10 +47,16 @@ def get_recipe(recipe_id, user):
     return recipe.to_dict()
 
 
+def _commit_recipe_change():
+    db.session.commit()
+    # A public recipe can appear in every viewer's list, including anonymous reads.
+    cache.clear()
+
+
 def _commit_or_conflict():
     """Make the change permanent; a duplicate title rolls it back as a 409."""
     try:
-        db.session.commit()
+        _commit_recipe_change()
     except IntegrityError:
         db.session.rollback()
         raise ServiceError("a recipe with that title already exists", 409)
@@ -100,4 +106,4 @@ def delete_recipe(recipe_id, user):
     if not is_owner_or_admin(user, recipe):
         raise ServiceError("you can only delete your own recipes", 403)
     db.session.delete(recipe)
-    db.session.commit()
+    _commit_recipe_change()
