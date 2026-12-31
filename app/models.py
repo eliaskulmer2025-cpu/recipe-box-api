@@ -28,6 +28,7 @@ class Recipe(db.Model):
     title = db.Column(db.Text, nullable=False, unique=True)
     ingredients = db.Column(db.Text, nullable=False)
     instructions = db.Column(db.Text, nullable=False, default="")
+    prep_time_minutes = db.Column(db.Integer, nullable=True)
     is_public = db.Column(db.Integer, nullable=False, default=1)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
 
@@ -39,6 +40,7 @@ class Recipe(db.Model):
             "title": self.title,
             "ingredients": self.ingredients,
             "instructions": self.instructions,
+            "prep_time_minutes": self.prep_time_minutes,
             "is_public": bool(self.is_public),
             "user_id": self.user_id,
         }
